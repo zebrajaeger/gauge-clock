@@ -53,6 +53,11 @@ def main():
                         str(ROOT / 'tests/test_pwm.cpp'), str(ROOT / 'src/esp_pwm.cpp'),
                         '-o', str(pwm_test)], check=True, env=env)
         subprocess.run([str(pwm_test)], check=True, env=env)
+        portal_test = Path(tmp) / 'test_portal.exe'
+        subprocess.run([compiler, '-std=c++17', '-Wall', '-Wextra', '-Werror',
+                        '-I', str(ROOT / 'src'), str(ROOT / 'tests/test_portal.cpp'),
+                        '-o', str(portal_test)], check=True, env=env)
+        subprocess.run([str(portal_test)], check=True, env=env)
     date = Path('C:/msys64/usr/bin/date.exe')
     if date.exists():
         tz_env = dict(env, TZ='CET-1CEST,M3.5.0,M10.5.0/3')

@@ -15,6 +15,7 @@ public:
     virtual void startNtp() = 0;
     virtual bool synchronized() = 0;
     virtual void report(ClockEvent event) = 0;
+    virtual bool externallyManaged() { return false; }
 };
 
 class NetworkClock {
@@ -28,7 +29,9 @@ public:
         ntpWarning_ = false;
         wasConnected_ = false;
         attempting_ = false;
-        if (configured_) {
+        if (driver_.externallyManaged()) {
+            configured_ = true;
+        } else if (configured_) {
             attempt(now);
         } else {
             driver_.report(ClockEvent::unconfigured);
@@ -48,7 +51,7 @@ public:
                 ntpSince_ = now;
                 driver_.report(ClockEvent::waitingNtp);
             }
-        } else {
+        } else if (!driver_.externallyManaged()) {
             if (wasConnected_) {
                 retrySince_ = now;
                 driver_.report(ClockEvent::disconnected);

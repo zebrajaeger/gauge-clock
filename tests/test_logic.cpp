@@ -21,6 +21,8 @@ struct Pwm : gauge::PwmDriver {
 };
 
 struct Network : gauge::NetworkDriver {
+    bool managed = false;
+    bool externallyManaged() override { return managed; }
     bool online = false, sync = false;
     unsigned connects = 0, disconnects = 0, ntps = 0;
     std::vector<gauge::ClockEvent> events;
@@ -106,5 +108,19 @@ int main() {
     clock.tick(static_cast<uint32_t>(0xfffffff0u + 15000u));
     assert(!clock.timeValid() && n.disconnects == 2);
     assert(settings::ssid[0] == '\0');
+    Network external;
+    external.managed = true;
+    NetworkClock managedClock(external);
+    managedClock.begin(false, 0);
+    managedClock.tick(60001);
+    assert(external.connects == 0 && external.disconnects == 0 && !managedClock.timeValid());
+    external.online = true;
+    managedClock.tick(60002);
+    assert(external.ntps == 1);
+    external.sync = true;
+    managedClock.tick(60003);
+    external.online = false;
+    managedClock.tick(60004);
+    assert(managedClock.timeValid() && external.connects == 0 && external.disconnects == 0);
     std::cout << "PASS: time mapping, 100001 monotonic duty points, bounds, calibration, PWM fault latch, network/NTP states, timeouts and millis rollover.\n";
 }

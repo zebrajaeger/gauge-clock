@@ -7,11 +7,13 @@
 #include "esp_pwm.h"
 #include "network_clock.h"
 #include "settings.h"
+#include "wifi_portal.h"
 
 namespace {
 std::atomic<bool> synced{false};
 EspPwm pwm;
 gauge::Outputs outputs(pwm);
+WifiPortal wifiPortal;
 
 void onTimeSync(struct timeval*) {
     synced.store(true);
@@ -20,12 +22,10 @@ void onTimeSync(struct timeval*) {
 class EspNetwork : public gauge::NetworkDriver {
 public:
     void connect() override {
-        WiFi.mode(WIFI_STA);
-        WiFi.setAutoReconnect(false);
-        WiFi.begin(settings::ssid, settings::password);
     }
-    void disconnect() override { WiFi.disconnect(); }
-    bool connected() override { return WiFi.status() == WL_CONNECTED; }
+    void disconnect() override {}
+    bool externallyManaged() override { return true; }
+    bool connected() override { return wifiPortal.connected(); }
     void startNtp() override {
         sntp_set_time_sync_notification_cb(onTimeSync);
         configTzTime(settings::timezone, settings::ntpServer);
@@ -60,11 +60,13 @@ void setup() {
     } else {
         Serial.println("PWM: GPIO25/26, APB, 20 bit, nominal 50 Hz, duty initially zero.");
     }
-    clockState.begin(settings::ssid[0] != '\0', millis());
+    wifiPortal.begin(settings::ssid, settings::password);
+    clockState.begin(true, millis());
 }
 
 void loop() {
     const uint32_t now = millis();
+    wifiPortal.tick(now);
     clockState.tick(now);
     if (static_cast<uint32_t>(now - lastDisplay) >= 1000) {
         lastDisplay = now;

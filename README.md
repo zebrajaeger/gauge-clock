@@ -11,6 +11,99 @@ Uhrzeit. Der Start wird grün gemeldet, der Status jede Sekunde seriell ausgegeb
 
 ## Lokale Konfiguration
 
+### WLAN per Smartphone einrichten
+
+Die Firmware bietet ein lokales Captive Portal. Ohne gespeicherte oder gültige
+Build-Zugangsdaten startet es sofort; bei 60 Sekunden anhaltendem WLAN-Ausfall
+zusätzlich zur normalen Wiederverbindung. Ein reiner NTP-Ausfall startet kein
+Portal. Zum Öffnen bei funktionierendem Netz im seriellen Monitor die Zeile
+`wifi setup` senden, zum Abbrechen `wifi cancel` (jeweils mit Zeilenende).
+
+1. Auf der lokalen seriellen Konsole SSID **GaugeClock-XXXXXX** und das zufällige
+   gerätespezifische **WPA2-Setup-Passwort** ablesen. Dieses bleibt auf dem Gerät
+   gespeichert; sicher notieren. Das Heim-WLAN-Passwort wird nicht ausgegeben.
+2. Smartphone mit diesem AP verbinden und trotz „kein Internet“ verbunden bleiben.
+   Öffnet sich kein Anmeldefenster, **http://192.168.4.1** manuell aufrufen.
+   Automatische Android-/iOS-Erkennung ist clientabhängig; HTTPS/HSTS wird nicht
+   abgefangen. VPN, Mobilfunk-Fallback oder Secure DNS können die Erkennung stören.
+3. SSID aus der nach Signalstärke sortierten Liste auswählen oder eigene SSID
+   eingeben (auch versteckte Netze). Passwort eintragen; für offene Netze leer lassen.
+   Es werden 2,4-GHz-Netze unterstützt, kein Enterprise-WLAN oder 5-GHz-only-Netz.
+   Neue Scans sind höchstens alle 10 Sekunden möglich. Bei leeren/fehlerhaften
+   Scans bleibt die manuelle Eingabe verfügbar.
+4. Verbinden und speichern: erst erfolgreiche WLAN-Verbindung **mit IP-Adresse**
+   speichert die neuen Daten. NTP muss dazu noch nicht antworten. Falsches Passwort,
+   Timeout oder Speicherfehler lassen das Portal offen und erhalten alte Daten.
+5. Nach Erfolg schließt das Setup nach 10 Sekunden. Zum normalen WLAN zurückwechseln.
+
+Startpriorität: **gültige NVS-Credentials → lokale Build-Credentials → Setup**.
+Ein nicht erreichbares NVS-Netz wird nicht still durch Build-Daten ersetzt.
+`config.h` wird nie verändert; Zeitzone, NTP-Server und Kalibrierung bleiben dort.
+Ein Neustart verwendet gespeicherte Portal-Daten ohne erneutes Flashen. Bei einem
+Firmware-Rollback verwendet die alte Version wieder die Build-Credentials; der
+neue NVS-Namespace wird nicht automatisch gelöscht.
+
+Die Oberfläche arbeitet ohne Cloud/CDN und nur über die AP-Schnittstelle.
+HTTP ist nicht TLS-verschlüsselt; WPA2 schützt den Funkzugang, daher das individuelle
+Setup-Passwort nicht veröffentlichen. Das Portal verwendet Token/Origin-Prüfung,
+begrenzte Requests und keine Passwortausgabe über HTTP. NVS ist ohne gesonderte
+Flash-/NVS-Verschlüsselung **nicht gegen physischen Flash-Zugriff geschützt**.
+Während Scan oder Netzwechsel können AP-Clients wegen des gemeinsamen ESP32-
+Funkkanals kurz getrennt werden; erneut verbinden und Status prüfen.
+Die bereits synchronisierte Uhr läuft im Portal im Holdover weiter; vor erster
+NTP-Synchronisation bleiben die Instrumente null.
+
+### Portal-Prüfstand (Implementierung)
+
+- Hosttests bestanden: Credential-Record/Version/Längen, Quellenpriorität,
+  Verbindungs- und Speicherfehler, Erhalt alter Daten, Retry/Fallback/Cancel,
+  10-s-Abschluss, Scan-Sortierung/Deduplizierung und SSID-Byte-Roundtrip.
+- Begrenzter HTTP-Parser auf übergroße Header/Body, doppelte Content-Length,
+  Transfer-Encoding, unvollständige Bodies, Token/Origin und Form-Escaping geprüft.
+- Browser mit ausschließlich erfundenen Daten: Liste/Übernahme, freie SSID,
+  Passwort-POST, Token, Fehler-/Erfolgsanzeige und XSS-Textdarstellung erfolgreich;
+  mobile Breite 390 px ohne horizontalen Überlauf, keine externen Assets.
+- Isolierte Builds ohne `config.h` und mit Dummy-Credentials erfolgreich:
+  Flash 946581 / 946633 Byte, RAM jeweils 48476 Byte (Stand vor abschließender
+  Startfehler-Retry-Drosselung). Lokale Credentials nicht kopiert oder ausgegeben.
+- PC-WLAN vorhanden: Intel AX200, eingeschaltet und unverbunden; Ethernet aktiv.
+  Diese Prüfung war nur lesend, keine Host-Verbindung oder Route verändert.
+- Nach ausdrücklicher Hardwarefreigabe auf COM10 mit 921600 Baud hochgeladen und
+  hash-verifiziert. Finaler lokaler Build: **946777 Byte Flash, 48484 Byte RAM**.
+- Reale WPA2-Verbindung vom Intel-AX200-Adapter, HTTP-Seite und Scanliste mit bis
+  zu 16 sichtbaren Netzen erfolgreich geprüft. Sortierung/Deduplizierung stimmt.
+- HTTP-Captive-Probe liefert die Weiterleitung zur kanonischen Portaladresse.
+  Fehlender Token und ungültige Eingaben werden zurückgewiesen. Manuelle Eingabe
+  eines nicht vorhandenen Netzes sowie falsches Passwort für das reale Netz
+  führen zum Fehlerstatus und lassen das Portal offen.
+- Vorhandene lokale WLAN-Daten ausschließlich im Speicher des Testprozesses
+  übernommen, nicht ausgegeben: echter Kandidat erfolgreich verbunden und in
+  NVS gespeichert, Bestätigung angezeigt, Setup danach automatisch geschlossen.
+  Neustart verbindet sich wieder und erreicht NTP-Zeit mit aktiver PWM.
+- Holdover-Test: vor Setup synchronisiert, acht gültige Statuszyklen direkt im
+  Setup und insgesamt 70 während des Testablaufs; kein PWM-Fehler oder Crash.
+  Dies ist eine serielle Ablaufprüfung, keine Oszilloskop-Taktmessung.
+- Temporäres Windows-WLAN-Profil entfernt, Adapter wieder getrennt; keine
+  IP-/DNS-/Route-/ICS-Einstellungen durch das Testskript geändert. Ethernet und
+  die vorhandene VPN-Konfiguration wurden nicht verändert. COM10 freigegeben;
+  Firmware läuft normal, Setup geschlossen, reale WLAN-Daten bleiben in NVS.
+- **Offen:** DNS-End-to-End über UDP/53 von diesem PC. Bei mehreren Versuchen
+  einschließlich expliziter WLAN-Quelladresse trat Timeout auf; temporäre
+  ESP32-Diagnose zeigte keinen Paketeingang. Auf dem PC ist NordLynx aktiv;
+  VPN-/Firewall-Filterung ist eine mögliche, nicht bewiesene Ursache. Diese
+  Einstellungen wurden nicht verändert. Der bounded DNS-Paketparser ist separat
+  hostgetestet (gültige A-Antwort, kurze/komprimierte/fehlerhafte Pakete).
+- **Nicht geprüft:** automatisches Captive-Fenster auf echtem Android/iOS sowie
+  elektrische Instrument-/PWM-Messungen. Manueller HTTP-Zugang ist hardwaregeprüft.
+
+Autorisierte Hardwareprüfung wiederholen mit der PlatformIO-Python-Umgebung:
+`python tests/hardware_portal.py` (PySerial erforderlich). Das Skript verwendet
+COM10 und ausschließlich einen zuvor unverbundenen Windows-WLAN-Adapter,
+erstellt/entfernt sein eigenes Profil und überträgt die vorhandenen Build-Daten
+zur echten Persistenzprüfung. Dabei keine Ausgabe um Debug-Dumps von Credentials
+erweitern. Bereits vorhandene NVS-Credentials können dadurch bewusst durch die
+lokalen Build-Credentials ersetzt werden.
+
 Im Projektstamm die Vorlage kopieren:
 
 ```powershell
