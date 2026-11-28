@@ -1,0 +1,110 @@
+#include "gauge_logic.h"
+#include "network_clock.h"
+#include "settings.h"
+
+#include <cassert>
+#include <iostream>
+#include <limits>
+#include <vector>
+
+struct Pwm : gauge::PwmDriver {
+    bool init = true;
+    int failChannel = -1;
+    unsigned starts = 0, stops = 0;
+    uint32_t values[2] = {};
+    bool begin() override { ++starts; return init; }
+    bool write(unsigned c, uint32_t v) override {
+        values[c] = v;
+        return static_cast<int>(c) != failChannel;
+    }
+    void stop() override { ++stops; values[0] = values[1] = 0; }
+};
+
+struct Network : gauge::NetworkDriver {
+    bool online = false, sync = false;
+    unsigned connects = 0, disconnects = 0, ntps = 0;
+    std::vector<gauge::ClockEvent> events;
+    void connect() override { ++connects; }
+    void disconnect() override { ++disconnects; }
+    bool connected() override { return online; }
+    void startNtp() override { ++ntps; }
+    bool synchronized() override { return sync; }
+    void report(gauge::ClockEvent e) override { events.push_back(e); }
+};
+
+int main() {
+    using namespace gauge;
+    assert(timeFractions(0, 0, 0).hours == 0);
+    assert(timeFractions(12, 0, 0).hours == 0.5);
+    auto f = timeFractions(12, 30, 0);
+    assert(f.hours == 12.5 / 24 && f.minutes == 0.5);
+    f = timeFractions(23, 59, 59);
+    assert(f.hours == 86399.0 / 86400 && f.minutes == 3599.0 / 3600);
+    assert(timeFractions(1, 0, 0).minutes == 0);
+    assert(timeFractions(24, 0, 0).hours == 0);
+    assert(duty(0, 40000) == 0 && duty(.5, 40000) == 20000);
+    assert(duty(1, 40000) == 40000 && duty(2, 40000) == 40000);
+    assert(duty(-1, maxDuty) == 0);
+    assert(duty(std::numeric_limits<double>::quiet_NaN(), maxDuty) == 0);
+    assert(duty(std::numeric_limits<double>::infinity(), maxDuty) == 0);
+    assert(duty(-std::numeric_limits<double>::infinity(), maxDuty) == 0);
+    assert(duty(.5, maxDuty + 1) == 0);
+    uint32_t previous = 0;
+    for (unsigned i = 0; i <= 100000; ++i) {
+        auto value = duty(i / 100000.0, maxDuty);
+        assert(value >= previous && value <= maxDuty);
+        previous = value;
+    }
+    assert(!validCalibration(-1, 100) && !validCalibration(100, 41307));
+    Pwm p;
+    Outputs out(p);
+    assert(!out.begin(-1, 40000) && p.starts == 0);
+    assert(out.begin(40000, 30000));
+    assert(out.write({.5, 2}) && p.values[0] == 20000 && p.values[1] == 30000);
+    p.failChannel = 1;
+    assert(!out.write({1, 1}) && !out.ready());
+    assert(p.values[0] == 0 && p.values[1] == 0);
+    assert(!out.write({1, 1}));
+    p.init = false;
+    assert(!out.begin(40000, 40000) && !out.ready());
+
+    Network n;
+    NetworkClock clock(n);
+    clock.begin(false, 0);
+    clock.tick(100000);
+    assert(n.connects == 0 && !clock.timeValid());
+    clock.begin(true, 0);
+    assert(n.connects == 1);
+    clock.tick(14999);
+    assert(n.disconnects == 0);
+    clock.tick(15000);
+    assert(n.disconnects == 1);
+    clock.tick(44999);
+    assert(n.connects == 1);
+    clock.tick(45000);
+    assert(n.connects == 2);
+    n.online = true;
+    clock.tick(45001);
+    assert(n.ntps == 1 && !clock.timeValid());
+    clock.tick(75001);
+    assert(n.events.back() == ClockEvent::ntpTimeout && !clock.timeValid());
+    n.sync = true;
+    clock.tick(75002);
+    assert(clock.timeValid());
+    n.online = false;
+    clock.tick(75003);
+    assert(clock.timeValid());
+    clock.tick(105003);
+    assert(n.connects == 3 && clock.timeValid());
+    n.online = true;
+    clock.tick(105004);
+    assert(n.ntps == 1);
+    // Fresh boot state must not inherit a prior validity flag.
+    n.sync = false;
+    clock.begin(true, 0xfffffff0u);
+    n.online = false;
+    clock.tick(static_cast<uint32_t>(0xfffffff0u + 15000u));
+    assert(!clock.timeValid() && n.disconnects == 2);
+    assert(settings::ssid[0] == '\0');
+    std::cout << "PASS: time mapping, 100001 monotonic duty points, bounds, calibration, PWM fault latch, network/NTP states, timeouts and millis rollover.\n";
+}

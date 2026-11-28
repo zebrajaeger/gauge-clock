@@ -1,8 +1,100 @@
-# Gauge Clock – ESP32-Grundgerüst
+# Gauge Clock – analoge WLAN-Uhr
 
-PlatformIO-/Arduino-Projekt für das **DOIT ESP32 DevKit V1**. Die Firmware meldet
-den Start in Grün und gibt jede Sekunde ein Lebenszeichen mit der Laufzeit aus.
-Uhr-, Display- oder Netzwerkfunktionen sind noch nicht enthalten.
+PlatformIO-/Arduino-Projekt für das **DOIT ESP32 DevKit V1** mit zwei
+Zeigerinstrumenten für Stunden (0–24) und Minuten (0–60). WLAN/NTP liefert die
+Uhrzeit. Der Start wird grün gemeldet, der Status jede Sekunde seriell ausgegeben.
+
+> **Experimentelle Hardware:** Der gewünschte Direktanschluss der 100-µA-
+> Instrumente ohne Serienwiderstand besitzt keinen unabhängigen Stromschutz.
+> Die Softwarebegrenzung ist keine elektrische Schutzschaltung. Vor Anschluss
+> der Instrumente den Abschnitt zur kontrollierten Inbetriebnahme beachten.
+
+## Lokale Konfiguration
+
+Im Projektstamm die Vorlage kopieren:
+
+```powershell
+Copy-Item config.example.h config.h
+```
+
+Eine bestehende `config.h` nicht überschreiben. In der Kopie `GAUGE_WIFI_SSID`
+und `GAUGE_WIFI_PASSWORD` eintragen, dann neu bauen. `/config.h` steht in
+`.gitignore`; `config.example.h` enthält keine echten Zugangsdaten und wird
+versioniert. Prüfen mit `git check-ignore config.h`. Bereits getrackte Dateien
+werden durch `.gitignore` nicht aus Git entfernt. Zugangsdaten sind im
+konfigurierten Firmwareimage enthalten: Images nicht öffentlich weitergeben.
+
+Ohne `config.h` oder bei leerer SSID bleibt das Projekt baubar; WLAN wird nicht
+gestartet und beide Instrumentausgänge bleiben null. Offene WLANs sind mit
+gesetzter SSID und leerem Passwort möglich. Die Firmware protokolliert keine
+Passwörter oder vollständigen Konfigurationsinhalte.
+
+Weitere Einstellungen der Vorlage:
+
+| Einstellung | Standard |
+|---|---|
+| `GAUGE_NTP_SERVER` | `pool.ntp.org` |
+| `GAUGE_TIMEZONE` | `CET-1CEST,M3.5.0,M10.5.0/3` (Europe/Berlin) |
+| `GAUGE_HOURS_FULL_SCALE` | 41306 PWM-Ticks |
+| `GAUGE_MINUTES_FULL_SCALE` | 41306 PWM-Ticks |
+
+Kalibrierwerte sind pro Instrument nur von **0 bis 41306** zulässig. Zum
+vorsichtigen Kalibrieren nach unten korrigieren; ein Wert außerhalb des Bereichs
+deaktiviert beide Ausgänge. Keine automatische Kalibrierfahrt beim Start.
+
+## Uhrzeit und Ausgänge
+
+- **GPIO25:** Stundeninstrument, **GPIO26:** Minuteninstrument; je Instrument
+  zwischen dem zugehörigen GPIO und GND, Polarität beachten. Kein Anschluss an 5 V.
+- Beide LEDC-Kanäle nutzen einen gemeinsamen High-Speed-Timer mit explizitem
+  80-MHz-APB-Takt, **20 Bit und nominal 50 Hz**. Initialisierung und Duty-Updates
+  werden geprüft. Bei Fehlern werden beide Ausgänge softwareseitig Low gesetzt;
+  kein stiller Fallback auf andere Timerwerte.
+- Die Anzeige wird sekündlich aktualisiert. Stunden enthalten Minuten/Sekunden:
+  `(h*3600+m*60+s)/86400`; Minuten enthalten Sekunden: `(m*60+s)/3600`.
+  Bei 12:30 stehen Stunden auf 12,5/24 und Minuten auf 1/2 ihres Bereichs.
+  Beim Tages-/Stundenwechsel springt die jeweilige Anzeige auf null.
+- Vor bestätigter erster NTP-Synchronisation dieser Boot-Sitzung bleiben beide
+  Ausgänge null. Danach läuft die Systemzeit bei WLAN-Ausfall weiter (Holdover,
+  keine garantierte Langzeitgenauigkeit). Neustart erfordert neue Synchronisation.
+- WLAN-Verbindungsversuch: 15 Sekunden, danach 30 Sekunden bis zum neuen Versuch.
+  NTP meldet nach 30 Sekunden ohne erste Antwort einen Wartestatus und bleibt
+  weiter aktiv. Die Schleife blockiert nicht auf WLAN oder NTP.
+- Die Standardzeitzone berücksichtigt Sommer-/Winterzeit; NTP-Korrekturen und
+  Zeitzonenwechsel werden ohne animierte Übergänge übernommen. Öffentliches
+  NTP ist keine authentifizierte Zeitquelle.
+
+## Elektrische Grenzen und kontrollierte Inbetriebnahme
+
+Bei 100 µA und ca. 1300 Ω beträgt die nominale Vollausschlagspannung **0,13 V**.
+Das einfache resistive Modell ergibt bei 3,3 V rund **3,94 % Duty**. Bei einer
+20-Bit-Periode werden deshalb alle Ausgaben zusätzlich auf **41306 Ticks**
+begrenzt. Das sind nur ungefähr **15,3 Bit nutzbarer Stellbereich**, keine
+zugesicherte mechanische Genauigkeit.
+
+**Dauerhaft High entspräche resistiv etwa 2,54 mA, dem 25-fachen
+Vollausschlagstrom.** Induktivität, Stromspitzen, thermische Belastung,
+Versorgungstoleranzen und induktive Transienten sind nicht ausreichend bekannt.
+Auch ein im Mittel passender Strom garantiert keine zulässige Pulsbelastung.
+Boot, Reset und Fehlerzustände sind nicht vollständig softwarekontrollierbar.
+Hardware-Strombegrenzung bleibt die robuste Empfehlung; dieser Direktaufbau ist
+nicht elektrisch freigegeben.
+
+Vor dauerhafter Nutzung kontrolliert prüfen:
+
+1. Instrumente zunächst **abklemmen**. Mit geeigneter Ersatzlast und Oszilloskop
+   prüfen: Pins, nominal 50 Hz, Anfangszustand null, keine unerwarteten Pulse
+   bei Boot/Reset oder fehlender Konfiguration/NTP. Kein automatischer Sweep.
+2. Duty-Limits und beide Fehlerabschaltungen prüfen. Eine erfolgreiche
+   Kompilierung bestätigt noch nicht die reale Timerfrequenz oder den Pulsstrom.
+3. Vor Anschluss zulässige Pulsbelastung und Schutzbedarf gegen induktive
+   Transienten bewerten. Bei ungeklärten Grenzen nicht weiter betreiben.
+4. Erst dann vorsichtig mit reduzierter Kalibrierung Stromverlauf, Erwärmung,
+   Zeigerruhe und Ausschlag messen; bei Auffälligkeiten abschalten. 50 Hz können
+   Zittern/Geräusche verursachen; Frequenz/Auflösung nicht ungeprüft ändern.
+
+Ein Rollback auf ältere Firmware ist nicht automatisch elektrisch sicher;
+Instrumente zuvor abklemmen oder deren GPIO-Zustände gesondert überprüfen.
 
 ## Voraussetzungen
 
@@ -87,9 +179,70 @@ für zusätzliche Details. Bei Bedarf `build_type = debug` in der Umgebung
 ergänzen, neu bauen und **diesen Build erneut flashen**, bevor seine ELF-Datei
 zur Analyse verwendet wird. Die reguläre Firmware enthält keinen Testabsturz.
 
-## Prüfung und verbleibende Hardwaretests
+## Prüfung der neuen Uhr-Firmware
 
-Prüfstand: 28.11.2026, Windows, PlatformIO Core 6.2.0.
+### Nachträglicher Hardwaretest mit lokaler Konfiguration
+
+Am 28.11.2026 nach Nutzerfreigabe und Bestätigung abgetrennter Instrumente:
+Upload auf COM10 mit 921600 Baud erfolgreich, alle Images hash-verifiziert.
+WLAN-Verbindung erfolgreich; erste NTP-Synchronisation nach ungefähr 32 Sekunden,
+anschließend fünf fortlaufende lokale Uhrzeitmeldungen beobachtet. Keine
+Zugangsdaten ausgegeben und kein Crash erkannt.
+
+**Beim ersten Test aufgetretener, inzwischen korrigierter Fehler:** LEDC-Initialisierung mit 20 Bit / nominal 50 Hz wurde als
+erfolgreich gemeldet, aber das erste Duty-Update nach einer Sekunde schlug fehl.
+Die Firmware deaktivierte daraufhin beide Ausgänge bis zum Neustart, wie für
+Fehlerfälle vorgesehen. Ursache: `ledc_set_duty_and_update()` benötigt einen
+installierten Fade-Service. Da nur `loop()` schreibt und keine Fades verwendet
+werden, nutzt die Korrektur `ledc_set_duty()` plus `ledc_update_duty()` mit
+getrennter Fehlerprüfung und Fehlernamen in der Diagnose. Regressionstests
+decken Fehler beider Schritte und gemeinsame Abschaltung ab.
+
+Erneuter Upload auf COM10 erfolgreich und hash-verifiziert. Im anschließenden
+Hardwaretest wurden 44 Statuszyklen beobachtet: zunächst Duty null vor NTP,
+anschließend 12 Zyklen mit gültiger lokaler Zeit und `PWM: ready`. WLAN und NTP
+funktionierten, kein Duty-Update-Fehler und kein Crash. Die APIs akzeptieren somit
+die 20-Bit-/50-Hz-Konfiguration und Updates auf dem realen ESP32. Das ersetzt
+keine Oszilloskop-/Strommessung und keine Instrumentprüfung; Instrumente weiterhin
+erst nach der kontrollierten elektrischen Vorabmessung anschließen.
+COM10 wurde geschlossen; die korrigierte Firmware bleibt mit aktiver PWM laufen.
+
+### Ursprüngliche Implementierungsprüfungen
+
+Prüfstand: 28.11.2026. Kein Upload dieser Uhr-Firmware und keine Ansteuerung
+angeschlossener Instrumente während der Implementierung.
+
+- Host-C++-Tests erfolgreich: Zeitabbildung, 100001 monotone Duty-Testpunkte,
+  NaN/Inf, Kalibriergrenzen, PWM-Fehlerabschaltung und Netzwerk-/SNTP-Zustände
+  mit Test-Doubles einschließlich Retry-Zeiten und `millis()`-Überlauf.
+- POSIX-Zeitzonenregel für Winter UTC+1 / Sommer UTC+2 mit MSYS2 geprüft.
+- Zwei isolierte ESP32-Builds erfolgreich, ohne lokale Konfiguration und mit
+  erfundenen Test-Credentials. Dabei wurde keine lokale `config.h` gelesen oder
+  verändert; temporäre Firmwareimages wurden entfernt.
+- Ohne Konfiguration: Flash **903777 Byte**, RAM **47492 Byte**.
+  Mit Testkonfiguration: Flash **903817 Byte**, RAM **47492 Byte**.
+- Ignore-Regel, Versionierbarkeit der Vorlage, geheimnisfreie Anwendungslogs
+  und Erhalt von COM10/Uploadrate/Monitorfiltern geprüft.
+- **Offen:** reale 20-Bit-/50-Hz-Timerfunktion, elektrische Messungen,
+  Instrumentverhalten und echte WLAN-/NTP-Synchronisation. Test-Doubles ersetzen
+  weder Messungen noch End-to-End-Netzwerktests.
+
+Tests erneut ausführen (C++17-Compiler erforderlich, auf diesem Rechner MSYS2):
+
+```sh
+python tests/run_tests.py
+python tests/check_builds.py
+```
+
+Bei Bedarf `--compiler` beziehungsweise `--pio` mit dem lokalen Programmpfad
+angeben. Der POSIX-Zeitzonentest verwendet unter Windows MSYS2 `date`; ohne
+POSIX-Unterstützung wird der Python-Zeitzonentest ausdrücklich übersprungen.
+
+## Frühere Hardwareprüfung des Grundgerüsts
+
+Prüfstand: 28.11.2026, Windows, PlatformIO Core 6.2.0. Die folgenden Ergebnisse
+betreffen ausschließlich das vorherige Grundgerüst ohne Instrumentansteuerung,
+nicht die neue WLAN-/PWM-Firmware.
 
 - Build mit Espressif32 8.0.0 / Arduino-ESP32 3.3.12 erfolgreich;
   `firmware.elf` und `firmware.bin` wurden erzeugt.

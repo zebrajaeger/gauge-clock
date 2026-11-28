@@ -1,4 +1,5 @@
 .pio/
+/config.h
 
 # Machine-local VS Code / PlatformIO files
 .vscode/.browse.c_cpp.db*
