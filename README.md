@@ -137,6 +137,11 @@ deaktiviert beide Ausgänge. Keine automatische Kalibrierfahrt beim Start.
 
 ## Uhrzeit und Ausgänge
 
+Die Hardwareversuche zum sporadischen Zeigerpendeln, einschließlich
+WLAN-/NTP-Stufentest, Beobachtungen und Aussagegrenzen, sind in
+[docs/instrument-stability-tests.md](docs/instrument-stability-tests.md)
+dokumentiert.
+
 - **GPIO25:** Stundeninstrument, **GPIO26:** Minuteninstrument; je Instrument
   zwischen dem zugehörigen GPIO und GND, Polarität beachten. Kein Anschluss an 5 V.
 - Beide LEDC-Kanäle nutzen einen gemeinsamen High-Speed-Timer mit explizitem
