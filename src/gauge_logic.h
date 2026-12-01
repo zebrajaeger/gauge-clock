@@ -4,7 +4,8 @@
 #include <cstdint>
 
 namespace gauge {
-constexpr uint32_t maxDuty = 41306;
+// User-selected calibration ceiling, not an electrical current protection.
+constexpr uint32_t maxDuty = 80000;
 constexpr int hoursPin = 25;
 constexpr int minutesPin = 26;
 
@@ -31,7 +32,7 @@ inline Fractions timeFractions(int hours, int minutes, int seconds) {
     if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59 || seconds < 0 || seconds > 59) {
         return {0, 0};
     }
-    return {(hours * 3600 + minutes * 60 + seconds) / 86400.0,
+    return {hours / 24.0,
             (minutes * 60 + seconds) / 3600.0};
 }
 

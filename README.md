@@ -148,9 +148,13 @@ dokumentiert.
   80-MHz-APB-Takt, **20 Bit und nominal 50 Hz**. Initialisierung und Duty-Updates
   werden geprüft. Bei Fehlern werden beide Ausgänge softwareseitig Low gesetzt;
   kein stiller Fallback auf andere Timerwerte.
-- Die Anzeige wird sekündlich aktualisiert. Stunden enthalten Minuten/Sekunden:
-  `(h*3600+m*60+s)/86400`; Minuten enthalten Sekunden: `(m*60+s)/3600`.
-  Bei 12:30 stehen Stunden auf 12,5/24 und Minuten auf 1/2 ihres Bereichs.
+- Die Anzeige wird sekündlich aktualisiert. Der Stundenzeiger zeigt ausschließlich
+  die volle lokale Stunde: `h/24.0`. Von 12:00:00 bis 12:59:59 bleibt er auf 12;
+  ab 13:00:00 springt sein Sollwert beim nächsten Anzeigeupdate auf 13, ohne
+  zusätzliche Animation. Der Minutenzeiger läuft weiter sekündlich:
+  `(m*60+s)/3600`. Bei 12:30 stehen Stunden auf 12/24 und Minuten auf 1/2
+  ihres Bereichs. NTP-/Sommerzeitkorrekturen übernehmen direkt die aktuelle
+  lokale Stunde, auch rückwärts oder über mehrere Stunden hinweg.
   Beim Tages-/Stundenwechsel springt die jeweilige Anzeige auf null.
 - Vor bestätigter erster NTP-Synchronisation dieser Boot-Sitzung bleiben beide
   Ausgänge null. Danach läuft die Systemzeit bei WLAN-Ausfall weiter (Holdover,
@@ -163,6 +167,19 @@ dokumentiert.
   NTP ist keine authentifizierte Zeitquelle.
 
 ## Elektrische Grenzen und kontrollierte Inbetriebnahme
+
+**Änderung vom 01.12.2026:** Auf ausdrücklichen Nutzerwunsch wurde die
+Softwareobergrenze für beide Kalibrierwerte auf **80000 Ticks** angehoben.
+Der bisherige nominale Modellwert **41306** bleibt der Standard, ist aber
+nicht mehr die Validierungsobergrenze. Frühere Angaben zur festen Obergrenze
+in dieser Anleitung und den historischen Versuchsberichten beschreiben den
+alten Stand. 80000 Ticks entsprechen ca. 7,63 % PWM und im rein resistiven
+Modell (3,3 V / 1300 Ohm) ca. 194 µA mittlerem Strom, also nahezu dem
+doppelten nominalen Vollausschlagstrom. Dies ist **keine elektrische Freigabe
+oder Stromschutzgarantie**. Die temporäre Abgleichversion `manual-full-scale`
+wurde nach Abschluss des manuellen Endpunktabgleichs entfernt. Der Normalbetrieb
+nutzt die individuellen Kalibrierwerte aus `config.h` und hat keine
+Fünf-Minuten-Abschaltung. Historische Versuchsberichte bleiben unverändert.
 
 Bei 100 µA und ca. 1300 Ω beträgt die nominale Vollausschlagspannung **0,13 V**.
 Das einfache resistive Modell ergibt bei 3,3 V rund **3,94 % Duty**. Bei einer

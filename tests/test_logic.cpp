@@ -39,9 +39,35 @@ int main() {
     assert(timeFractions(0, 0, 0).hours == 0);
     assert(timeFractions(12, 0, 0).hours == 0.5);
     auto f = timeFractions(12, 30, 0);
-    assert(f.hours == 12.5 / 24 && f.minutes == 0.5);
+    assert(f.hours == 12.0 / 24 && f.minutes == 0.5);
     f = timeFractions(23, 59, 59);
-    assert(f.hours == 86399.0 / 86400 && f.minutes == 3599.0 / 3600);
+    assert(f.hours == 23.0 / 24 && f.minutes == 3599.0 / 3600);
+    // Every second of the day: hours hold exactly, minutes keep progressing.
+    for (int h = 0; h < 24; ++h) {
+        for (int m = 0; m < 60; ++m) {
+            for (int s = 0; s < 60; ++s) {
+                const auto point = timeFractions(h, m, s);
+                assert(point.hours == h / 24.0);
+                assert(point.minutes == (m * 60 + s) / 3600.0);
+                assert(duty(point.hours, 43480) == duty(h / 24.0, 43480));
+            }
+        }
+    }
+    assert(timeFractions(12, 59, 59).hours == 12.0 / 24);
+    assert(timeFractions(13, 0, 0).hours == 13.0 / 24);
+    assert(timeFractions(13, 0, 0).minutes == 0);
+    assert(timeFractions(0, 0, 0).minutes == 0);
+    // Stateless mapping follows corrections without retaining the prior hour.
+    assert(timeFractions(2, 45, 0).hours == timeFractions(2, 10, 0).hours);
+    assert(timeFractions(3, 0, 0).hours == 3.0 / 24);
+    assert(timeFractions(2, 0, 0).hours == 2.0 / 24);
+    assert(timeFractions(19, 20, 0).hours == 19.0 / 24);
+    const int invalid[][3] = {{-1, 0, 0}, {24, 0, 0}, {12, -1, 0},
+                             {12, 60, 0}, {12, 0, -1}, {12, 0, 60}};
+    for (const auto& input : invalid) {
+        const auto point = timeFractions(input[0], input[1], input[2]);
+        assert(point.hours == 0 && point.minutes == 0);
+    }
     assert(timeFractions(1, 0, 0).minutes == 0);
     assert(timeFractions(24, 0, 0).hours == 0);
     assert(duty(0, 40000) == 0 && duty(.5, 40000) == 20000);
@@ -57,7 +83,9 @@ int main() {
         assert(value >= previous && value <= maxDuty);
         previous = value;
     }
-    assert(!validCalibration(-1, 100) && !validCalibration(100, 41307));
+    assert(!validCalibration(-1, 100) && !validCalibration(100, 80001));
+    assert(validCalibration(80000, 80000));
+    assert(duty(1.0, 43480) == 43480 && duty(1.0, 43102) == 43102);
     Pwm p;
     Outputs out(p);
     assert(!out.begin(-1, 40000) && p.starts == 0);
