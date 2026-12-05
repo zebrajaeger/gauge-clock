@@ -38,6 +38,22 @@ void WifiPortal::connect(const portal::Credentials& c) {
 }
 void WifiPortal::disconnect() { WiFi.disconnect(false, false); }
 
+#ifdef GAUGE_EXPERIMENT_1158
+void WifiPortal::experimentRadio(bool enabled) {
+    if (!enabled && !experimentPaused_) {
+        // Preserve the actual active network, including provisioned NVS credentials.
+        experimentCredentials_ = {bytes(WiFi.SSID()), bytes(WiFi.psk())};
+        experimentPaused_ = true;
+        WiFi.disconnect(false, false);
+        WiFi.mode(WIFI_OFF);
+    } else if (enabled && experimentPaused_) {
+        experimentPaused_ = false;
+        connect(experimentCredentials_);
+        experimentCredentials_.clear();
+    }
+}
+#endif
+
 void WifiPortal::start() {
     WiFi.mode(WIFI_AP_STA); // Enables hardware RNG entropy before generating secrets.
     Preferences preferences;
@@ -92,6 +108,9 @@ void WifiPortal::serialCommands() {
     }
 }
 void WifiPortal::tick(uint32_t now) {
+#ifdef GAUGE_EXPERIMENT_1158
+    if (experimentPaused_) return;
+#endif
     serialCommands(); controller_.tick(now);
     if (controller_.portalActive() && !active_ &&
         (!startAttempted_ || static_cast<uint32_t>(now - lastStart_) >= 10000)) {

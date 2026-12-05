@@ -1,5 +1,7 @@
 .pio/
 /config.h
+# Generated browser snapshots and other temporary Playwright artifacts
+/.playwright-mcp/
 
 # Machine-local VS Code / PlatformIO files
 .vscode/.browse.c_cpp.db*

@@ -13,6 +13,9 @@ public:
     bool connected() override;
     void connect(const portal::Credentials&) override;
     void disconnect() override;
+#ifdef GAUGE_EXPERIMENT_1158
+    void experimentRadio(bool enabled);
+#endif
 private:
     void start();
     void stop();
@@ -39,4 +42,8 @@ private:
     bool active_ = false, scanning_ = false, scanned_ = false;
     std::string scanMessage_ = "Noch kein Scan; manuelle Eingabe möglich.";
     std::vector<portal::Network> networks_;
+#ifdef GAUGE_EXPERIMENT_1158
+    bool experimentPaused_ = false;
+    portal::Credentials experimentCredentials_;
+#endif
 };
