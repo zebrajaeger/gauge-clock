@@ -4,13 +4,31 @@
 #include <cstdint>
 
 namespace gauge {
+// Shared by the conversion and the classic ESP32 LEDC adapter.
+constexpr unsigned pwmResolutionBits = 20;
+constexpr bool validResolution(unsigned bits) { return bits >= 1 && bits <= 20; }
+static_assert(validResolution(pwmResolutionBits), "Unsupported ESP32 PWM resolution");
 // User-selected calibration ceiling, not an electrical current protection.
-constexpr uint32_t maxDuty = 80000;
-constexpr int hoursPin = 25;
-constexpr int minutesPin = 26;
+constexpr double maxFullScalePercent = 7.62939453125;
 
-inline bool validCalibration(long long hours, long long minutes) {
-    return hours >= 0 && hours <= maxDuty && minutes >= 0 && minutes <= maxDuty;
+constexpr bool validPercent(double percent) {
+    // Both comparisons together also reject NaN and either infinity.
+    return percent >= 0 && percent <= maxFullScalePercent;
+}
+
+constexpr uint32_t percentToDuty(double percent, unsigned bits = pwmResolutionBits) {
+    if (!validPercent(percent) || !validResolution(bits)) {
+        return 0;
+    }
+    // LEDC has 2^N period ticks. Positive integer conversion rounds down.
+    return static_cast<uint32_t>((percent / 100.0) * (uint64_t{1} << bits));
+}
+
+constexpr uint32_t maxDuty = percentToDuty(maxFullScalePercent);
+static_assert(maxDuty < (uint64_t{1} << pwmResolutionBits), "Duty exceeds LEDC register");
+
+inline bool validCalibration(double hours, double minutes) {
+    return validPercent(hours) && validPercent(minutes);
 }
 
 inline uint32_t duty(double fraction, uint32_t fullScale) {
@@ -48,14 +66,14 @@ class Outputs {
 public:
     explicit Outputs(PwmDriver& driver) : driver_(driver) {}
 
-    bool begin(long long hours, long long minutes) {
+    bool begin(double hours, double minutes) {
         driver_.stop();
         ready_ = false;
         if (!validCalibration(hours, minutes)) {
             return false;
         }
-        hours_ = static_cast<uint32_t>(hours);
-        minutes_ = static_cast<uint32_t>(minutes);
+        hours_ = percentToDuty(hours);
+        minutes_ = percentToDuty(minutes);
         ready_ = driver_.begin();
         if (!ready_) {
             driver_.stop();

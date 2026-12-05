@@ -31,7 +31,7 @@ void setup() {
     WiFi.persistent(false);
     const bool off = WiFi.mode(WIFI_OFF);
     if (!off || WiFi.getMode() != WIFI_OFF ||
-        !rampOutputs.begin(settings::hoursFullScale, settings::minutesFullScale) ||
+        !rampOutputs.begin(settings::hoursFullScalePercent, settings::minutesFullScalePercent) ||
         !rampOutputs.write(rampValues(0))) {
         rampPwm.stop(); rampStopped = true;
         Serial.println("RAMP TEST fault: outputs stopped.");

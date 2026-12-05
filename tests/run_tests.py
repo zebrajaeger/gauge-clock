@@ -11,6 +11,77 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def pin_tests(compiler, env, tmp):
+    config = Path(tmp) / 'pin-config.h'
+    probe = Path(tmp) / 'pin_probe.cpp'
+    probe.write_text('#include "settings.h"\n'
+                     'static_assert(settings::hoursPin == EXPECT_H);\n'
+                     'static_assert(settings::minutesPin == EXPECT_M);\n'
+                     'int main() {}\n', encoding='utf-8')
+    common = [compiler, '-std=c++17', '-Wall', '-Wextra', '-Werror',
+              '-I', str(tmp), '-I', str(ROOT / 'src'),
+              '-DGAUGE_CONFIG_HEADER="pin-config.h"']
+    cases = [('', 26, 27), ('#define GAUGE_HOURS_PIN 25\n', 25, 27),
+             ('#define GAUGE_MINUTES_PIN 33\n', 26, 33),
+             ('#define GAUGE_HOURS_PIN 25\n#define GAUGE_MINUTES_PIN 26\n', 25, 26),
+             ('#define GAUGE_HOURS_PIN 27\n#define GAUGE_MINUTES_PIN 26\n', 27, 26)]
+    for definitions, hours, minutes in cases:
+        config.write_text(definitions, encoding='utf-8')
+        subprocess.run(common + [f'-DEXPECT_H={hours}', f'-DEXPECT_M={minutes}',
+                                '-c', str(probe), '-o', str(Path(tmp) / 'probe.o')], check=True, env=env)
+        if (hours, minutes) in [(26, 27), (25, 26), (27, 26)]:
+            executable = Path(tmp) / f'test_pwm_{hours}_{minutes}.exe'
+            subprocess.run(common + ['-I', str(ROOT / 'tests/fakes'),
+                           str(ROOT / 'tests/test_pwm.cpp'), str(ROOT / 'src/esp_pwm.cpp'),
+                           '-o', str(executable)], check=True, env=env)
+            subprocess.run([str(executable)], check=True, env=env)
+    # Probe every excluded GPIO and each channel, including single-override collisions.
+    allowed = {4, 13, 14, 16, 17, 18, 19, 21, 22, 23, 25, 26, 27, 32, 33}
+    count = 0
+    for macro, collision in [('GAUGE_HOURS_PIN', 27), ('GAUGE_MINUTES_PIN', 26)]:
+        for value in [n for n in range(-1, 41) if n not in allowed] + [collision]:
+            config.write_text(f'#define {macro} {value}\n', encoding='utf-8')
+            result = subprocess.run(common + ['-DEXPECT_H=26', '-DEXPECT_M=27',
+                                    '-c', str(probe), '-o', str(Path(tmp) / 'probe.o')],
+                                    capture_output=True, text=True, env=env)
+            expected = 'must be different' if value == collision else 'unsupported gauge output GPIO'
+            if result.returncode == 0 or expected not in result.stderr:
+                raise AssertionError(f'Negative GPIO probe failed: {macro}={value}\n{result.stderr}')
+            count += 1
+    print(f'PASS: 5 isolated pin configurations, 3 actual PWM adapter variants, {count} rejected GPIO configurations.')
+
+
+def calibration_tests(compiler, env, tmp):
+    config = Path(tmp) / 'calibration-config.h'
+    probe = Path(tmp) / 'calibration_probe.cpp'
+    probe.write_text('#include "settings.h"\n#include "gauge_logic.h"\n'
+                     'static_assert(settings::hoursFullScalePercent == EXPECT_H);\n'
+                     'static_assert(settings::minutesFullScalePercent == EXPECT_M);\n'
+                     'int main() {}\n', encoding='utf-8')
+    common = [compiler, '-std=c++17', '-Wall', '-Wextra', '-Werror',
+              '-I', str(tmp), '-I', str(ROOT / 'src'),
+              '-DGAUGE_CONFIG_HEADER="calibration-config.h"']
+    cases = [('', '3.94', '3.94'),
+             ('#define GAUGE_HOURS_FULL_SCALE_PERCENT 3.125f\n', '3.125', '3.94'),
+             ('#define GAUGE_MINUTES_FULL_SCALE_PERCENT 2\n', '3.94', '2'),
+             ('#define GAUGE_HOURS_FULL_SCALE_PERCENT 3.125\n'
+              '#define GAUGE_MINUTES_FULL_SCALE_PERCENT 1.5625\n', '3.125', '1.5625')]
+    for definitions, hours, minutes in cases:
+        config.write_text(definitions, encoding='utf-8')
+        subprocess.run(common + [f'-DEXPECT_H={hours}', f'-DEXPECT_M={minutes}',
+                                '-c', str(probe), '-o', str(Path(tmp) / 'calibration.o')],
+                       check=True, env=env)
+    for macro in ['GAUGE_HOURS_FULL_SCALE', 'GAUGE_MINUTES_FULL_SCALE']:
+        for extra in ['', '#define GAUGE_HOURS_FULL_SCALE_PERCENT 3.125\n'
+                          '#define GAUGE_MINUTES_FULL_SCALE_PERCENT 1.5625\n']:
+            config.write_text(f'#define {macro} 41550\n' + extra, encoding='utf-8')
+            result = subprocess.run(common + ['-DEXPECT_H=3.94', '-DEXPECT_M=3.94',
+                                    '-c', str(probe), '-o', str(Path(tmp) / 'calibration.o')],
+                                    capture_output=True, text=True, env=env)
+            assert result.returncode != 0 and 'Migrate GAUGE_*_FULL_SCALE' in result.stderr
+    print('PASS: default/float/double/integer calibration configs and 4 legacy macro rejections.')
+
+
 class TimezoneTests(unittest.TestCase):
     def test_firmware_posix_timezone(self):
         # Use the same newlib/POSIX TZ rule as the device, in a POSIX subprocess.
@@ -47,12 +118,8 @@ def main():
                         '-DGAUGE_CONFIG_HEADER="config.example.h"', '-I', str(ROOT),
                         str(ROOT / 'tests/test_logic.cpp'), '-o', str(executable)], check=True, env=env)
         subprocess.run([str(executable)], check=True, env=env)
-        pwm_test = Path(tmp) / 'test_pwm.exe'
-        subprocess.run([compiler, '-std=c++17', '-Wall', '-Wextra', '-Werror',
-                        '-I', str(ROOT / 'tests/fakes'), '-I', str(ROOT / 'src'),
-                        str(ROOT / 'tests/test_pwm.cpp'), str(ROOT / 'src/esp_pwm.cpp'),
-                        '-o', str(pwm_test)], check=True, env=env)
-        subprocess.run([str(pwm_test)], check=True, env=env)
+        pin_tests(compiler, env, tmp)
+        calibration_tests(compiler, env, tmp)
         portal_test = Path(tmp) / 'test_portal.exe'
         subprocess.run([compiler, '-std=c++17', '-Wall', '-Wextra', '-Werror',
                         '-I', str(ROOT / 'src'), str(ROOT / 'tests/test_portal.cpp'),

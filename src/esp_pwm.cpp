@@ -1,4 +1,5 @@
 #include "esp_pwm.h"
+#include "settings.h"
 
 #include <driver/gpio.h>
 #include <driver/ledc.h>
@@ -8,13 +9,13 @@
 namespace {
 constexpr ledc_mode_t mode = LEDC_HIGH_SPEED_MODE;
 constexpr ledc_timer_t timer = LEDC_TIMER_0;
-constexpr int pins[] = {gauge::hoursPin, gauge::minutesPin};
+constexpr int pins[] = {settings::hoursPin, settings::minutesPin};
 }
 
 bool EspPwm::begin() {
     ledc_timer_config_t config = {};
     config.speed_mode = mode;
-    config.duty_resolution = LEDC_TIMER_20_BIT;
+    config.duty_resolution = static_cast<decltype(config.duty_resolution)>(gauge::pwmResolutionBits);
     config.timer_num = timer;
     config.freq_hz = 50;
     config.clk_cfg = LEDC_USE_APB_CLK;

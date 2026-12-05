@@ -124,25 +124,84 @@ Passwörter oder vollständigen Konfigurationsinhalte.
 
 Weitere Einstellungen der Vorlage:
 
-| Einstellung | Standard |
+| Einstellung | Wert in der Vorlage |
 |---|---|
 | `GAUGE_NTP_SERVER` | `pool.ntp.org` |
 | `GAUGE_TIMEZONE` | `CET-1CEST,M3.5.0,M10.5.0/3` (Europe/Berlin) |
-| `GAUGE_HOURS_FULL_SCALE` | 41306 PWM-Ticks |
-| `GAUGE_MINUTES_FULL_SCALE` | 41306 PWM-Ticks |
+| `GAUGE_HOURS_FULL_SCALE_PERCENT` | 3.96251678466796875 % (bisher 41550 Ticks bei 20 Bit) |
+| `GAUGE_MINUTES_FULL_SCALE_PERCENT` | 4.11052703857421875 % (bisher 43102 Ticks bei 20 Bit) |
 
-Kalibrierwerte sind pro Instrument nur von **0 bis 41306** zulässig. Zum
-vorsichtigen Kalibrieren nach unten korrigieren; ein Wert außerhalb des Bereichs
-deaktiviert beide Ausgänge. Keine automatische Kalibrierfahrt beim Start.
+Der Vollausschlag wird als Prozentwert mit Nachkommastellen angegeben:
+`3.94` bedeutet **3,94 % PWM-Duty**, nicht den normierten Anteil 0,0394.
+`float`-, `double`- und ganzzahlige Literale werden intern als `double` verarbeitet.
+Die Werte bleiben unabhängig von der Timerauflösung; die Firmware rechnet mit
+`floor(percent / 100.0 * 2^bits)` in ganze Ticks um. Abgerundet wird erst bei
+dieser Umrechnung; kleinere Werte als ein Tick ergeben null.
+
+Ohne explizite Prozentkonfiguration gilt für jedes Instrument **3,94 %**:
+bei 20 Bit 41313 statt der früheren Standardkalibrierung von 41306 Ticks.
+Die Vorlage enthält dagegen die oben aufgeführten individuellen Kalibrierwerte.
+Gültig sind endliche Werte von **0 bis 7.62939453125 %** einschließlich der Grenzen.
+Die Obergrenze entspricht der bisherigen Codegrenze von 80000 Ticks bei 20 Bit,
+ist keine sichere elektrische Freigabe und kein Hardware-Stromschutz.
+Negative Werte, NaN, Unendlich oder größere Werte deaktivieren beide Ausgänge.
+Zum vorsichtigen Kalibrieren nach unten korrigieren; keine automatische
+Kalibrierfahrt beim Start.
+
+**Migration einer bestehenden `config.h`:** Die alten Makros
+`GAUGE_HOURS_FULL_SCALE` und `GAUGE_MINUTES_FULL_SCALE` entfernen und durch
+die neuen Namen mit Suffix `_PERCENT` ersetzen. Alte Tickwerte bei 20 Bit mit
+`oldTicks * 100.0 / 1048576.0` umrechnen. Zum Beispiel entsprechen 41306 Ticks
+exakt `3.93924713134765625` %. Für die aktuellen Kalibrierwerte gilt:
+
+```cpp
+#define GAUGE_HOURS_FULL_SCALE_PERCENT 3.96251678466796875
+#define GAUGE_MINUTES_FULL_SCALE_PERCENT 4.11052703857421875
+```
+
+Die bisherigen Makros führen auch bei zusätzlich gesetzten neuen Makros zu
+einem verständlichen Buildfehler, nicht zu einer stillen Änderung der Einheit.
+Die private `config.h` wird nicht automatisch verändert.
 
 ## Uhrzeit und Ausgänge
+
+### Instrumentpins konfigurieren
+
+`config.example.h` und die Defaults verwenden **GPIO26 für Stunden** und
+**GPIO27 für Minuten**. In der lokalen `config.h` lässt sich dies überschreiben:
+
+```cpp
+#define GAUGE_HOURS_PIN 26
+#define GAUGE_MINUTES_PIN 27
+```
+
+Gemeint sind GPIO-Nummern, keine physischen Headerpositionen. Jede fehlende
+Definition verwendet unabhängig ihren Default. **Geänderte Standardbelegung:**
+Auch eine vorhandene `config.h` ohne diese Angaben verwendet künftig 26/27.
+Für die bisherige Verdrahtung ausdrücklich beide Werte eintragen:
+
+```cpp
+#define GAUGE_HOURS_PIN 25
+#define GAUGE_MINUTES_PIN 26
+```
+
+Vor dem Flashen Konfiguration und tatsächliche Verdrahtung vergleichen;
+Umverdrahten nur bei abgeschalteter Versorgung. Vorhandene `config.h` wird
+nicht automatisch verändert. Zugelassen sind für das unterstützte klassische
+ESP32-Board GPIO4, 13, 14, 16–19, 21–23, 25–27, 32 und 33. Beide Ausgänge
+müssen verschieden sein. Unzulässige oder gleiche Pins führen zu einem
+Buildfehler ohne stillen Fallback. Flash-, Eingangs-, Boot-Strapping-, UART0-
+und D2-Pins sind ausgeschlossen. LEDC-Kanal 0 bleibt Stunden, Kanal 1 Minuten.
+Initialisierung, Nullstellung und Fehlerabschaltung verwenden dieselben Pins;
+die Firmware meldet die tatsächlich konfigurierte Zuordnung beim Start.
 
 Die Hardwareversuche zum sporadischen Zeigerpendeln, einschließlich
 WLAN-/NTP-Stufentest, Beobachtungen und Aussagegrenzen, sind in
 [docs/instrument-stability-tests.md](docs/instrument-stability-tests.md)
 dokumentiert.
 
-- **GPIO25:** Stundeninstrument, **GPIO26:** Minuteninstrument; je Instrument
+- **Standard GPIO26:** Stundeninstrument, **Standard GPIO27:** Minuteninstrument;
+  über die genannten Makros konfigurierbar; je Instrument
   zwischen dem zugehörigen GPIO und GND, Polarität beachten. Kein Anschluss an 5 V.
 - Beide LEDC-Kanäle nutzen einen gemeinsamen High-Speed-Timer mit explizitem
   80-MHz-APB-Takt, **20 Bit und nominal 50 Hz**. Initialisierung und Duty-Updates

@@ -83,20 +83,52 @@ int main() {
         assert(value >= previous && value <= maxDuty);
         previous = value;
     }
-    assert(!validCalibration(-1, 100) && !validCalibration(100, 80001));
-    assert(validCalibration(80000, 80000));
+    assert(!validCalibration(-1, 3) && !validCalibration(3, 100));
+    assert(validCalibration(maxFullScalePercent, maxFullScalePercent));
+    assert(percentToDuty(3.125, 16) == 2048);
+    assert(percentToDuty(3.125, 20) == 32768);
+    assert(percentToDuty(3.94) == 41313);
+    assert(percentToDuty(0) == 0 && percentToDuty(0.000001) == 0);
+    assert(percentToDuty(maxFullScalePercent) == 80000);
+    assert(percentToDuty(maxFullScalePercent, 16) == 5000);
+    assert(percentToDuty(3, 0) == 0 && percentToDuty(3, 21) == 0);
+    assert(percentToDuty(3, 64) == 0);
+    assert(percentToDuty(settings::hoursFullScalePercent) == 41550);
+    assert(percentToDuty(settings::minutesFullScalePercent) == 43102);
+    const double invalidPercent[] = {-1, maxFullScalePercent + 0.000001,
+        std::numeric_limits<double>::quiet_NaN(),
+        std::numeric_limits<double>::infinity(),
+        -std::numeric_limits<double>::infinity()};
+    for (double invalidValue : invalidPercent) {
+        assert(percentToDuty(invalidValue) == 0);
+        for (bool hoursInvalid : {false, true}) {
+            Pwm rejected;
+            Outputs rejectedOut(rejected);
+            assert(!rejectedOut.begin(hoursInvalid ? invalidValue : 3,
+                                      hoursInvalid ? 3 : invalidValue));
+            assert(rejected.starts == 0 && !rejectedOut.ready());
+            assert(rejectedOut.begin(3, 3));
+            const auto starts = rejected.starts;
+            assert(!rejectedOut.begin(hoursInvalid ? invalidValue : 3,
+                                      hoursInvalid ? 3 : invalidValue));
+            assert(rejected.starts == starts && !rejectedOut.ready());
+            assert(rejected.values[0] == 0 && rejected.values[1] == 0);
+        }
+    }
     assert(duty(1.0, 43480) == 43480 && duty(1.0, 43102) == 43102);
     Pwm p;
     Outputs out(p);
-    assert(!out.begin(-1, 40000) && p.starts == 0);
-    assert(out.begin(40000, 30000));
-    assert(out.write({.5, 2}) && p.values[0] == 20000 && p.values[1] == 30000);
+    assert(!out.begin(-1, 3.125) && p.starts == 0);
+    assert(out.begin(0, maxFullScalePercent));
+    assert(out.write({1, 1}) && p.values[0] == 0 && p.values[1] == maxDuty);
+    assert(out.begin(3.125f, 1.5625));
+    assert(out.write({.5, 2}) && p.values[0] == 16384 && p.values[1] == 16384);
     p.failChannel = 1;
     assert(!out.write({1, 1}) && !out.ready());
     assert(p.values[0] == 0 && p.values[1] == 0);
     assert(!out.write({1, 1}));
     p.init = false;
-    assert(!out.begin(40000, 40000) && !out.ready());
+    assert(!out.begin(3.125, 3.125) && !out.ready());
 
     Network n;
     NetworkClock clock(n);

@@ -39,7 +39,7 @@ void setup() {
     CredentialStore store;
     ntpCredentials = portal::choose(store.load(), {settings::ssid, settings::password});
     if (!radioOff || WiFi.getMode() != WIFI_OFF || !ntpCredentials.valid() ||
-        !ntpOutputs.begin(settings::hoursFullScale, settings::minutesFullScale) ||
+        !ntpOutputs.begin(settings::hoursFullScalePercent, settings::minutesFullScalePercent) ||
         !ntpOutputs.write(gauge::timeFractions(11, 58, 0))) {
         ntpPwm.stop(); ntpStopped = true;
         ntpCredentials.clear();

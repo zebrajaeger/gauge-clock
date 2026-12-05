@@ -61,7 +61,7 @@ void setup() {
     digitalWrite(2, LOW);
     Serial.begin(115200);
     idleStart = millis();
-    if (!idleOutputs.begin(settings::hoursFullScale, settings::minutesFullScale) ||
+    if (!idleOutputs.begin(settings::hoursFullScalePercent, settings::minutesFullScalePercent) ||
         !idleOutputs.write(gauge::timeFractions(11, 58, 0))) {
         idlePwm.stop(); idleStopped = true;
         Serial.println("WIFI IDLE TEST fault: PWM disabled.");

@@ -27,7 +27,7 @@ void setup() {
                   off ? "ok" : "failed", static_cast<int>(WiFi.getMode()));
     offlineStart = millis();
     if (!off || WiFi.getMode() != WIFI_OFF ||
-        !offlineOutputs.begin(settings::hoursFullScale, settings::minutesFullScale) ||
+        !offlineOutputs.begin(settings::hoursFullScalePercent, settings::minutesFullScalePercent) ||
         !offlineOutputs.write(gauge::timeFractions(11, 58, 0))) {
         offlinePwm.stop();
         offlineComplete = true;
@@ -70,9 +70,9 @@ void loop() {
                 "UART TEST STATUS | fixed clock, unchanged calibration and duty | comparison: identical formatting/register reads in silent phase, UART transmission only in logging phase\n",
                 static_cast<unsigned long>((now - offlineStart) / 1000), phase ? "LOGGING" : "SILENT",
                 static_cast<int>(WiFi.getMode()), static_cast<unsigned long>(offlineWrites),
-                static_cast<unsigned long>(gauge::duty(58.0 / 60, settings::minutesFullScale)),
+                static_cast<unsigned long>(gauge::duty(58.0 / 60, gauge::percentToDuty(settings::minutesFullScalePercent))),
                 static_cast<unsigned long>(ledc_get_duty(LEDC_HIGH_SPEED_MODE, LEDC_CHANNEL_1)),
-                static_cast<unsigned long>(gauge::duty((11 * 60.0 + 58) / 1440, settings::hoursFullScale)),
+                static_cast<unsigned long>(gauge::duty((11 * 60.0 + 58) / 1440, gauge::percentToDuty(settings::hoursFullScalePercent))),
                 static_cast<unsigned long>(ledc_get_duty(LEDC_HIGH_SPEED_MODE, LEDC_CHANNEL_0)));
             if (phase && count > 0 && static_cast<size_t>(count) < sizeof(message)) {
                 Serial.write(reinterpret_cast<const uint8_t*>(message), static_cast<size_t>(count));
@@ -95,9 +95,9 @@ void loop() {
             static_cast<unsigned long>((now - offlineStart) / 1000), static_cast<int>(WiFi.getMode()),
             offlineComplete ? "STOPPED" : phase ? "REWRITE" : "HOLD",
             static_cast<unsigned long>(offlineWrites),
-            static_cast<unsigned long>(offlineComplete ? 0 : gauge::duty(58.0 / 60, settings::minutesFullScale)),
+            static_cast<unsigned long>(offlineComplete ? 0 : gauge::duty(58.0 / 60, gauge::percentToDuty(settings::minutesFullScalePercent))),
             static_cast<unsigned long>(offlineComplete ? 0 : ledc_get_duty(LEDC_HIGH_SPEED_MODE, LEDC_CHANNEL_1)),
-            static_cast<unsigned long>(offlineComplete ? 0 : gauge::duty((11 * 60.0 + 58) / 1440, settings::hoursFullScale)),
+            static_cast<unsigned long>(offlineComplete ? 0 : gauge::duty((11 * 60.0 + 58) / 1440, gauge::percentToDuty(settings::hoursFullScalePercent))),
             static_cast<unsigned long>(offlineComplete ? 0 : ledc_get_duty(LEDC_HIGH_SPEED_MODE, LEDC_CHANNEL_0)));
 #endif
     }

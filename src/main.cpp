@@ -115,10 +115,11 @@ void setup() {
 #endif
     Serial.begin(115200);
     Serial.println("\033[32mGauge Clock: ESP32 DevKit V1 ready.\033[0m");
-    if (!outputs.begin(settings::hoursFullScale, settings::minutesFullScale)) {
+    if (!outputs.begin(settings::hoursFullScalePercent, settings::minutesFullScalePercent)) {
         Serial.println("PWM fault or invalid calibration: both outputs disabled. No fallback.");
     } else {
-        Serial.println("PWM: GPIO25/26, APB, 20 bit, nominal 50 Hz, duty initially zero.");
+        Serial.printf("PWM: hours GPIO%d, minutes GPIO%d, APB, 20 bit, nominal 50 Hz, duty initially zero.\n",
+                      settings::hoursPin, settings::minutesPin);
     }
     wifiPortal.begin(settings::ssid, settings::password);
     clockState.begin(true, millis());
@@ -165,9 +166,9 @@ void loop() {
             Serial.printf("EXPERIMENT 11:58:00 | elapsed=%lu s | phase=%s | minute target=%lu readback=%lu | hour target=%lu readback=%lu | packets=%lu failed=%lu | RSSI=%d\n",
                 static_cast<unsigned long>((now - experimentStart) / 1000),
                 ((now - experimentStart) / 30000) % 2 ? "TRAFFIC" : "WIFI_OFF",
-                static_cast<unsigned long>(gauge::duty(fractions.minutes, settings::minutesFullScale)),
+                static_cast<unsigned long>(gauge::duty(fractions.minutes, gauge::percentToDuty(settings::minutesFullScalePercent))),
                 static_cast<unsigned long>(ledc_get_duty(LEDC_HIGH_SPEED_MODE, LEDC_CHANNEL_1)),
-                static_cast<unsigned long>(gauge::duty(fractions.hours, settings::hoursFullScale)),
+                static_cast<unsigned long>(gauge::duty(fractions.hours, gauge::percentToDuty(settings::hoursFullScalePercent))),
                 static_cast<unsigned long>(ledc_get_duty(LEDC_HIGH_SPEED_MODE, LEDC_CHANNEL_0)),
                 static_cast<unsigned long>(sentPackets), static_cast<unsigned long>(failedPackets), WiFi.RSSI());
             const uint32_t interval = lastTrafficLog ? now - lastTrafficLog : 1000;
