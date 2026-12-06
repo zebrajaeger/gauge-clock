@@ -53,6 +53,80 @@ Funkkanals kurz getrennt werden; erneut verbinden und Status prüfen.
 Die bereits synchronisierte Uhr läuft im Portal im Holdover weiter; vor erster
 NTP-Synchronisation bleiben die Instrumente null.
 
+### Serielles CLI und Instrumentabgleich
+
+In der **Normalfirmware** ist das CLI im seriellen Monitor mit **115200 Baud,
+8N1**, Zeilenende **LF oder CRLF** verfügbar. Jeder Befehl wird erst nach dem
+Zeilenende ausgeführt; das Gerät spiegelt Eingaben nicht. Diagnosezeilen laufen
+parallel weiter. `help` zeigt die Syntax, `status` den Zeit-/PWM-/WLAN-Zustand,
+den Modus jedes Kanals und seine effektiven Instrumentwerte.
+
+```text
+help
+status
+time set 12 30
+time hour 24
+time minute 60
+time auto
+wifi set "Testnetz" "Beispielpasswort"
+wifi setup
+wifi cancel
+```
+
+- `time set <hours> <minutes>` setzt beide Instrumente atomar auf feste Werte.
+  `time hour <hours>` beziehungsweise `time minute <minutes>` verändert nur
+  den Override dieses Kanals; der andere behält seinen bisherigen Modus/Wert.
+- Zulässig sind ganze Dezimalzahlen ohne Vorzeichen: **Stunden 0–24**, **Minuten
+  0–60**. 24/60 bedeutet kalibrierter Vollausschlag, keine echte Uhrzeit.
+  Die PWM-Begrenzung bleibt aktiv; vor Vollausschlag die Hardware-Sicherheit beachten.
+- Manuelle Werte bleiben ohne Fortschritt stehen, auch ohne WLAN/NTP. Nicht
+  übersteuerte Kanäle folgen weiterhin der Uhr beziehungsweise bleiben ohne
+  gültige Zeit null. Änderungen erscheinen beim nächsten sekündlichen Anzeigeupdate.
+- `time auto` widerruft beide Overrides. Auch jeder Reset/Neustart vergisst sie:
+  **Overrides liegen nur im RAM**. Systemzeit, Zeitzone, NTP und Kalibrierung
+  werden nie verstellt; die Uhr läuft im Hintergrund weiter.
+- `wifi set "<ssid>" "<password>"` erwartet beide Argumente in doppelten
+  Anführungszeichen. Leerzeichen bleiben erhalten; `\"` steht für ein
+  Anführungszeichen und `\\` für einen Backslash. Andere Escape-Sequenzen sind
+  ungültig. Offenes Netz: `wifi set "Testnetz" ""`.
+- Die SSID darf 1–32 Bytes lang sein. WPA-Passwörter müssen 8–63 druckbare
+  ASCII-Zeichen oder genau 64 Hexzeichen umfassen. Es gelten dieselben Regeln
+  und derselbe NVS-Datensatz wie im Portal; Scan oder laufender Kandidat ergibt
+  gegebenenfalls Busy, dann später erneut versuchen.
+- `PENDING` bedeutet nur angenommen: Erst nach erfolgreicher Verbindung mit
+  IP-Adresse wird das vollständige Paar **persistent gespeichert** und `OK WiFi:
+  saved persistently` gemeldet. NTP muss noch nicht funktionieren. Bei Timeout
+  (15 Sekunden), Abbruch oder Speicherfehler bleiben alte gespeicherte Daten
+  erhalten. Ein Reset vor erfolgreicher Speicherung verwirft den Kandidaten.
+  Nach erfolgreicher Speicherung übersteht das Paar einen Reset und hat Vorrang
+  vor Build-Credentials; Setup schließt nach zehn Sekunden.
+- `wifi setup` öffnet weiterhin das Smartphone-Portal; `wifi cancel` schließt
+  Setup und bricht einen laufenden Versuch ab. Bereits gespeicherte Daten werden
+  dadurch nicht rückgängig gemacht.
+
+Maximal 256 Eingabebytes pro Zeile (ohne Zeilenende); überlange oder fehlerhafte
+Zeilen werden ohne Teilwirkung abgewiesen. Das Gerät gibt WLAN-Passwörter weder
+als Echo noch in Status-/Fehlermeldungen aus. **UART ist trotzdem Klartext**:
+Terminal-Echo, Zwischenablage, Verlauf und Mitschnitte auf dem PC können das
+Passwort enthalten. Nur vertrauenswürdigen lokalen Serial-Zugang verwenden;
+auch NVS ist ohne zusätzliche Verschlüsselung nicht gegen Flash-Zugriff geschützt.
+Das separate lokale Setup-AP-Passwort wird wie bisher zur Anmeldung angezeigt.
+Experiment-Builds sind keine normale CLI-Abgleichfirmware; ihre festen Ausgaben
+werden durch Overrides nicht ersetzt.
+
+CLI-Prüfstand: automatisierte Hosttests für Parser, Overrides, PWM-Grenzen und
+WLAN-Kandidatenablauf sind in `python tests/run_tests.py` enthalten. Am 06.12.2026
+wurde die Normalfirmware nach Freigabe auf COM10 geflasht und mit
+`tests/hardware_cli.py` geprüft: Endpunkte 0/24/60, kanalweise/feste Werte,
+Widerruf/Reset, reale WLAN-Speicherung und Wiederverbindung nach Neustart sowie
+Erhalt funktionierender Daten nach Kandidat-Timeout und Reset vor Speichererfolg.
+Abschlusszustand: Automatik, WLAN/NTP gültig, PWM bereit, Setup geschlossen.
+Dies ist eine serielle Firmwareprüfung, keine visuelle Zeigerkontrolle oder
+elektrische PWM-/Strommessung. Das Skript verwendet vorhandene lokale
+Build-Zugangsdaten ausschließlich im Speicher und bestätigt diese persistent;
+es verändert keine Host-Netzwerkeinstellungen. Wiederholung nur nach Freigabe
+mit der PlatformIO-Python-Umgebung (PySerial), COM10 muss frei sein.
+
 ### Portal-Prüfstand (Implementierung)
 
 - Hosttests bestanden: Credential-Record/Version/Längen, Quellenpriorität,

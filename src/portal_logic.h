@@ -104,6 +104,7 @@ inline bool fromHex(const std::string& input, std::string& out) {
 }
 
 enum class State { idle, connecting, connected, error };
+enum class Outcome { none, saved, connectionError, storageError };
 class Radio {
 public:
     virtual ~Radio() = default;
@@ -135,6 +136,7 @@ public:
         attempting_ = false;
         candidate_ = c;
         state_ = State::connecting;
+        outcome_ = Outcome::none;
         message_ = "Connecting";
         since_ = now;
         radio_.connect(candidate_);
@@ -148,8 +150,9 @@ public:
                 if (store_.save(candidate_)) {
                     active_.clear(); active_ = candidate_; candidate_.clear();
                     state_ = State::connected; message_ = "Saved. Setup closes in 10 seconds."; since_ = now;
-                } else fail("Storage error; previous settings retained", now);
-            } else if (elapsed(now, since_, 15000)) fail("Connection failed; check network and password", now);
+                    outcome_ = Outcome::saved;
+                } else fail("Storage error; previous settings retained", now, Outcome::storageError);
+            } else if (elapsed(now, since_, 15000)) fail("Connection failed; check network and password", now, Outcome::connectionError);
             return;
         }
         if (state_ == State::connected && elapsed(now, since_, 10000)) {
@@ -165,11 +168,13 @@ public:
     bool portalActive() const { return portal_; }
     bool candidateBusy() const { return state_ == State::connecting || state_ == State::connected; }
     State state() const { return state_; }
+    Outcome outcome() const { return outcome_; }
     const char* message() const { return message_; }
 private:
     static bool elapsed(uint32_t n, uint32_t s, uint32_t d) { return static_cast<uint32_t>(n - s) >= d; }
     void attempt(uint32_t now) { since_ = now; attempting_ = true; radio_.connect(active_); }
-    void fail(const char* message, uint32_t now) {
+    void fail(const char* message, uint32_t now, Outcome outcome) {
+        outcome_ = outcome;
         radio_.disconnect(); candidate_.clear(); state_ = State::error; message_ = message;
         if (active_.valid()) attempt(now);
     }
@@ -177,6 +182,7 @@ private:
     Radio& radio_;
     Credentials active_, candidate_;
     State state_ = State::idle;
+    Outcome outcome_ = Outcome::none;
     const char* message_ = "Choose a network";
     bool portal_ = false, suppressed_ = false, attempting_ = false;
     uint32_t since_ = 0, retrySince_ = 0, offlineSince_ = 0;

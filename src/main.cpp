@@ -61,6 +61,30 @@ public:
 
 EspNetwork network;
 gauge::NetworkClock clockState(network);
+cli::Snapshot clockSnapshot() {
+    cli::Snapshot result;
+    result.pwmReady = outputs.ready();
+    std::tm local = {};
+    const auto epoch = std::time(nullptr);
+    result.timeValid = clockState.timeValid() && epoch != static_cast<std::time_t>(-1) &&
+                       localtime_r(&epoch, &local) != nullptr;
+    if (result.timeValid) result.automatic = gauge::timeFractions(local.tm_hour, local.tm_min, local.tm_sec);
+    return result;
+}
+class SerialBackend : public cli::Backend {
+public:
+    int available() override { return Serial.available(); }
+    char read() override { return static_cast<char>(Serial.read()); }
+    void line(const char* text) override { Serial.println(text); }
+    cli::Snapshot snapshot() override { return clockSnapshot(); }
+    void wifiSetup() override { wifiPortal.setup(); }
+    void wifiCancel(uint32_t now) override { wifiPortal.cancel(now); }
+    cli::WifiResult wifiSubmit(const portal::Credentials& c, uint32_t now) override { return wifiPortal.submit(c, now); }
+    cli::WifiResult wifiPoll() override { return wifiPortal.poll(); }
+    std::string wifiStatus() override { return wifiPortal.status(); }
+};
+SerialBackend serialBackend;
+cli::Console console(serialBackend);
 uint32_t lastDisplay = 0;
 #ifdef GAUGE_EXPERIMENT_1158
 NetworkUDP experimentUdp;
@@ -115,6 +139,7 @@ void setup() {
 #endif
     Serial.begin(115200);
     Serial.println("\033[32mGauge Clock: ESP32 DevKit V1 ready.\033[0m");
+    Serial.println("Serial CLI ready: help | status (115200 baud, LF/CRLF, no device echo).");
     if (!outputs.begin(settings::hoursFullScalePercent, settings::minutesFullScalePercent)) {
         Serial.println("PWM fault or invalid calibration: both outputs disabled. No fallback.");
     } else {
@@ -129,6 +154,7 @@ void loop() {
     const uint32_t now = millis();
     wifiPortal.tick(now);
     clockState.tick(now);
+    console.tick(now);
 #ifdef GAUGE_EXPERIMENT_1158
     // This opt-in test uses an explicitly requested fixed time, not NTP time.
     if (!experimentStarted && wifiPortal.connected()) {
@@ -148,6 +174,9 @@ void loop() {
         if (valid) {
             fractions = gauge::timeFractions(local.tm_hour, local.tm_min, local.tm_sec);
         }
+#ifndef GAUGE_EXPERIMENT_1158
+        fractions = console.overrides().apply(fractions);
+#endif
 #ifdef GAUGE_EXPERIMENT_1158
         const bool fixedTime = experimentStarted && !experimentFinished;
         if (fixedTime) fractions = gauge::timeFractions(11, 58, 0);

@@ -125,6 +125,11 @@ def main():
                         '-I', str(ROOT / 'src'), str(ROOT / 'tests/test_portal.cpp'),
                         '-o', str(portal_test)], check=True, env=env)
         subprocess.run([str(portal_test)], check=True, env=env)
+        cli_test = Path(tmp) / 'test_cli.exe'
+        subprocess.run([compiler, '-std=c++17', '-Wall', '-Wextra', '-Werror',
+                        '-I', str(ROOT / 'src'), str(ROOT / 'tests/test_cli.cpp'),
+                        '-o', str(cli_test)], check=True, env=env)
+        subprocess.run([str(cli_test)], check=True, env=env)
     date = Path('C:/msys64/usr/bin/date.exe')
     if date.exists():
         tz_env = dict(env, TZ='CET-1CEST,M3.5.0,M10.5.0/3')

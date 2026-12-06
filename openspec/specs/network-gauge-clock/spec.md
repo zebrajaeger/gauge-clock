@@ -63,6 +63,7 @@ Verbindungsaufbau und Wiederholungen SHALL ohne endlose blockierende Warteschlei
 #### Scenario: Netzwerk wird im Portal gewechselt
 - **WHEN** bei bereits gültiger Systemzeit ein Scan oder Kandidatverbindungsversuch läuft
 - **THEN** bleiben die sekündliche Anzeige und PWM-Begrenzung aktiv und ein erfolgreich verbundenes Netz wird weiter für NTP verwendet
+
 ### Requirement: Kontinuierliche 24-Stunden- und Minutenabbildung
 
 Mindestens einmal pro Sekunde SHALL gültige lokale Zeit als diskreter Stundenanteil `h/24.0` und kontinuierlicher Minutenanteil `(m*60+s)/3600.0` an die begrenzte PWM-Abbildung übergeben werden. Minuten und Sekunden SHALL den Stundenanteil nicht beeinflussen. Die Skalen SHALL 0–24 Stunden und 0–60 Minuten darstellen; die reguläre Stundenanzeige SHALL die lokale Stunde 0..23 darstellen und innerhalb derselben lokalen Stunde unverändert bleiben. Tages-/Stundenwechsel und NTP-/Sommerzeitsprünge SHALL beim nächsten regulären sekündlichen Anzeigeupdate direkt übernommen werden, ohne zusätzliche Animation oder Nachholen übersprungener Stunden. Ungültige Zeiteingaben SHALL beide Anteile null ergeben. Bestehende Regeln zur Zeitgültigkeit, Ausgabe vor erster Synchronisation, Holdover, Kalibrierung und PWM-Begrenzung SHALL unverändert gelten.
@@ -86,3 +87,23 @@ Mindestens einmal pro Sekunde SHALL gültige lokale Zeit als diskreter Stundenan
 #### Scenario: Ungültige Zeiteingabe
 - **WHEN** Stunde, Minute oder Sekunde außerhalb ihres gültigen Bereichs liegt
 - **THEN** liefert die Zeitabbildung für beide Kanäle null
+
+### Requirement: Vorrang flüchtiger Instrumentübersteuerungen
+
+Die Normalfirmware SHALL vor der PWM-Ausgabe für jeden Kanal einen aktiven seriellen Override gegenüber der automatischen Zeitabbildung priorisieren. Manuelle Stundenwerte 0–24 SHALL als `hours/24.0` und manuelle Minutenwerte 0–60 als `minutes/60.0` ausgegeben werden, ohne Sekundenfortschritt oder Abhängigkeit von gültiger NTP-Zeit. Bestehende Regeln zur Nullstellung ohne gültige Zeit, zur automatischen Stunden-/Minutenabbildung und zu Holdover SHALL weiterhin für nicht übersteuerte Kanäle gelten. Änderungen SHALL spätestens beim nächsten sekündlichen Anzeigeupdate übernommen werden. NTP und Systemzeit SHALL im Hintergrund unverändert weiterlaufen. Nach gemeinsamem Widerruf oder Reset SHALL die aktuelle automatische Zeit beziehungsweise null ohne gültige Zeit für beide Kanäle gelten. Kalibrierung, PWM-Begrenzung und Fehlerabschaltung SHALL auch bei Override unverändert gelten.
+
+#### Scenario: Abgleich ohne Netz
+- **WHEN** noch keine NTP-Synchronisation stattgefunden hat und nur Stunde 24 manuell übersteuert wird
+- **THEN** zeigt der Stundenkanal seinen kalibrierten Vollausschlag und der nicht übersteuerte Minutenkanal null
+
+#### Scenario: Synchronisation während Übersteuerung
+- **WHEN** während eines festen Stunden-/Minuten-Overrides NTP synchronisiert oder die Systemzeit fortschreitet
+- **THEN** bleiben die manuellen Instrumentwerte unverändert und nach `time auto` erscheinen beim nächsten Anzeigeupdate die dann aktuellen automatischen Werte
+
+#### Scenario: Übersteuerung umgeht keine Sicherheitsgrenze
+- **WHEN** bei aktivem Override die PWM-Ausgabe fehlerhaft abgeschaltet ist oder ein Kanal Vollausschlag anfordert
+- **THEN** bleibt eine abgeschaltete Ausgabe deaktiviert und eine betriebsbereite Ausgabe überschreitet weder ihre Kalibrierung noch die bestehenden PWM-Grenzen
+
+#### Scenario: Neustart mit gespeicherten WLAN-Daten
+- **WHEN** das Gerät mit aktiven Overrides und persistenten WLAN-Daten zurückgesetzt wird
+- **THEN** bleiben die WLAN-Daten verfügbar, beide Overrides sind deaktiviert und bis zur ersten gültigen NTP-Zeit gelten wieder die automatischen Nullwerte

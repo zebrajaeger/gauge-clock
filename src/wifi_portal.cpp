@@ -20,7 +20,7 @@ std::string randomText(size_t length) {
 std::string bytes(const String& s) { return std::string(s.c_str(), s.length()); }
 }
 
-WifiPortal::WifiPortal() : controller_(store_, *this), server_(apIP, 80) {}
+WifiPortal::WifiPortal() : controller_(store_, *this), commands_(controller_), server_(apIP, 80) {}
 
 void WifiPortal::begin(const char* ssid, const char* password) {
     WiFi.persistent(false);
@@ -95,23 +95,24 @@ void WifiPortal::stop() {
     active_ = false;
     Serial.println("Setup closed.");
 }
-void WifiPortal::serialCommands() {
-    for (unsigned i = 0; i < 64 && Serial.available(); ++i) {
-        const char c = static_cast<char>(Serial.read());
-        if (c == '\r') continue;
-        if (c == '\n') {
-            if (command_ == "wifi setup") { controller_.open(); if (active_) { stop(); start(); } }
-            else if (command_ == "wifi cancel") controller_.cancel(millis());
-            command_.clear();
-        } else if (command_.size() < 48) command_ += c;
-        else command_ = "invalid";
-    }
+void WifiPortal::setup() {
+    controller_.open();
+    if (active_) { stop(); start(); }
+}
+std::string WifiPortal::status() {
+    const char* state = controller_.state() == portal::State::connecting ? "connecting" :
+        controller_.state() == portal::State::connected ? "saved" :
+        controller_.state() == portal::State::error ? "error" : "idle";
+    return std::string("STATUS WiFi=") + (connected() ? "connected" : "disconnected") +
+        " setup=" + (controller_.portalActive() ? "open" : "closed") +
+        " candidate=" + state + " | " + controller_.message();
 }
 void WifiPortal::tick(uint32_t now) {
 #ifdef GAUGE_EXPERIMENT_1158
     if (experimentPaused_) return;
 #endif
-    serialCommands(); controller_.tick(now);
+    controller_.tick(now);
+    commands_.update(); // Capture completion before HTTP may submit another candidate.
     if (controller_.portalActive() && !active_ &&
         (!startAttempted_ || static_cast<uint32_t>(now - lastStart_) >= 10000)) {
         startAttempted_ = true; lastStart_ = now; start();
